@@ -441,7 +441,16 @@ impl DeviceTrait for Device {
                         // Synchronise first buffer as necessary (eg. keep the time value
                         // referenced to the context clock).
                         if *time_at_start_of_buffer > 0.0 {
-                            *time_at_start_of_buffer
+                            // A cursor in the past means the main thread stalled past the
+                            // scheduled deadline. start_with_when() with a past time plays
+                            // IMMEDIATELY (per the WebAudio spec), overlapping the other
+                            // worker's buffer -- and every subsequent chunk until the cursor
+                            // catches back up: doubled, fast-forwarded audio for roughly the
+                            // stall's length. Clamp to now and accept the dropout that
+                            // already happened instead; the shared cursor then serializes
+                            // the two workers (the first clamps to now, the second reads
+                            // now + step) so playback resumes sequentially in one step.
+                            time_at_start_of_buffer.max(now)
                         } else {
                             // Schedule the first buffer far enough ahead for the browser's
                             // internal audio pipeline (baseLatency) plus one full buffer of
